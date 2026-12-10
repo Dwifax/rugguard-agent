@@ -1,0 +1,78 @@
+# 🛡️ RugGuard Agent
+
+Autonomous Solana token safety auditor — paste any Solana token address and get a cited safety verdict (**SAFE / CAUTION / AVOID**, 0–100), built from live CoinGecko onchain data and verified against the chain itself.
+
+Built for the **Long Tail Hackathon** (CoinGecko API × Superteam Earn), **AI Agents track**. Submissions close 15 Dec 2026, 23:59 UTC.
+
+## What it does
+
+- **`/audit <mint>`** (Telegram bot [@RugGuardssBot](https://t.me/RugGuardssBot), or paste a mint address directly): full safety audit — mint/freeze authority state, GT Score, holder concentration (top-10 share), holder count, liquidity depth, 24h volume, pool age, 24h price action, top-trader stance — plus **onchain RPC verification** of the authorities (CoinGecko says it, the chain confirms it).
+- **`/scan <wallet>`**: lists a wallet's holdings by value, flags unpriced / look-alike tokens.
+- Every number in a verdict is traced to the endpoint that produced it. Scores are RugGuard's own deterministic computation, **not** CoinGecko fields.
+
+No funds are ever moved. No trades. Read-only audits.
+
+## How CoinGecko API is used
+
+CoinGecko is the core data layer — the audit cannot run without it. Base URL `https://pro-api.coingecko.com/api/v3` with an Analyst-plan key (`x-cg-pro-api-key` header). Endpoints used:
+
+| Need | Endpoint |
+|---|---|
+| Token name, GT Score, mint/freeze authority, holder distribution | `GET /onchain/networks/solana/tokens/{mint}/info` |
+| Price, FDV, top pools, liquidity, volume, pool age | `GET /onchain/networks/solana/tokens/{mint}?include=top_pools` |
+| Live price | `GET /onchain/simple/networks/solana/token_price/{mint}` |
+| Top holders (top-10 share, burn-address share) | `GET /onchain/networks/solana/tokens/{mint}/top_holders` |
+| Top-trader stance | `GET /onchain/networks/solana/tokens/{mint}/top_traders` |
+| Pool candles | `GET /onchain/networks/solana/pools/{pool}/ohlcv/day` |
+| Wallet holdings | `GET /onchain/wallets/{wallet}/balances?networks=solana` |
+
+Known coverage gap (verified live): `top_traders` only covers tokens created after 1 Sep 2023 — older tokens return 404 and the audit says so instead of guessing.
+
+## How Solana is used
+
+- All audited assets are Solana SPL tokens, addressed by mint.
+- **Onchain verification:** the bot reads the mint account directly via Solana RPC (`getAccountInfo`) and parses the SPL Token mint layout to confirm mint/freeze authority live state, independent of any API.
+- Wallet scans read Solana holdings via CoinGecko's onchain wallet endpoints (`networks=solana`).
+
+## Setup
+
+```bash
+git clone https://github.com/Dwifax/rugguard-agent
+cd rugguard-agent
+npm install
+cp .env.example .env   # fill in COINGECKO_API_KEY + TELEGRAM_BOT_TOKEN
+npm run build
+npm start              # starts the Telegram bot (long polling)
+```
+
+Dev / test the audit without Telegram:
+
+```bash
+npx tsx src/cli.ts audit DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263
+```
+
+## Scoring (v1, deterministic)
+
+| Component | Max |
+|---|---|
+| Authorities revoked (mint + freeze) | 25 |
+| GT Score | 20 |
+| Holder distribution (top-10 share) | 15 |
+| Holder count | 10 |
+| Liquidity depth | 10 |
+| 24h volume | 5 |
+| Pool age | 5 |
+| 24h price action | 5 |
+
+Bands: **≥70 SAFE · 45–69 CAUTION · <45 AVOID**. Red flags (live mint authority, top-10 >70%, tiny liquidity, fresh pool, 24h crash) are listed explicitly in the verdict.
+
+## Attribution
+
+Market data by [CoinGecko API](https://www.coingecko.com/en/api). Scores and verdicts are RugGuard's own computation. Not financial advice — DYOR.
+
+## Roadmap
+
+- [x] Core audit (`/audit`) + wallet scan (`/scan`)
+- [ ] Watchdog monitoring (watchlist + alerts on authority change / holder dump / liquidity drop)
+- [ ] Web audit page (Vercel)
+- [ ] "Why did it move?" forensic briefs
