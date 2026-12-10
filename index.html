@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RugGuard Agent — Solana token safety audit</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #0b0e14; color: #e6e9ef; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h1 span { color: #4ade80; }
+  .sub { color: #9aa3b2; margin: 0 0 24px; }
+  .card { background: #141926; border: 1px solid #232a3d; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-size: 13px; color: #9aa3b2; margin-bottom: 6px; }
+  input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #2a3348; background: #0b0e14; color: #e6e9ef; font-size: 15px; font-family: ui-monospace, monospace; }
+  input:focus { outline: 2px solid #4ade80; border-color: #4ade80; }
+  button { margin-top: 10px; padding: 12px 20px; border: 0; border-radius: 8px; background: #4ade80; color: #06210f; font-weight: 700; font-size: 15px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .chips { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { padding: 6px 10px; border-radius: 999px; border: 1px solid #2a3348; background: #0b0e14; color: #c6cddb; font-size: 13px; cursor: pointer; }
+  .chip:hover { border-color: #4ade80; }
+  .verdict { font-size: 22px; font-weight: 800; margin: 0 0 4px; }
+  .verdict.safe { color: #4ade80; } .verdict.caution { color: #facc15; } .verdict.avoid { color: #f87171; }
+  .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-top: 12px; }
+  .rows div { font-size: 14px; }
+  .rows b { color: #9aa3b2; font-weight: 600; display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .flags { margin: 12px 0 0; padding-left: 18px; }
+  .flags li { margin-bottom: 4px; }
+  .muted { color: #9aa3b2; font-size: 13px; }
+  .err { color: #f87171; }
+  .mono { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; }
+  footer { margin-top: 32px; color: #7c8598; font-size: 13px; }
+  a { color: #4ade80; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🛡️ RugGuard <span>Agent</span></h1>
+  <p class="sub">Autonomous Solana token safety auditor. Paste a mint, get a cited SAFE / CAUTION / AVOID verdict — built from CoinGecko onchain data and verified against the chain itself.</p>
+
+  <div class="card">
+    <label for="mint">Token mint address</label>
+    <input id="mint" placeholder="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" autocomplete="off" spellcheck="false" />
+    <button id="auditBtn">Audit token</button>
+    <div class="chips">
+      <button class="chip" data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
+      <button class="chip" data-mint="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</button>
+      <button class="chip" data-mint="A5uLjxNRJEJeR7gUGYGJJePXkFC6Wijq7neJnh3s5AaL">QEPE</button>
+    </div>
+    <div id="auditOut" style="margin-top:16px"></div>
+  </div>
+
+  <div class="card">
+    <label for="wallet">Wallet address — scan holdings riskiest first</label>
+    <input id="wallet" placeholder="9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" autocomplete="off" spellcheck="false" />
+    <button id="scanBtn">Scan wallet</button>
+    <div id="scanOut" style="margin-top:16px"></div>
+  </div>
+
+  <footer>
+    Data: CoinGecko API. Scores are RugGuard's own computation, not CoinGecko fields. Not financial advice — DYOR.
+    Built for the Long Tail hackathon (CoinGecko API × Superteam Earn, AI Agents track).
+    Also on Telegram: <a href="https://t.me/RugGuardssBot" target="_blank" rel="noopener">@RugGuardssBot</a> ·
+    <a href="https://github.com/Dwifax/rugguard-agent" target="_blank" rel="noopener">GitHub</a>
+  </footer>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const usd = (n) => n === null || n === undefined ? "n/a" : n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + (n / 1e3).toFixed(1) + "k" : "$" + Math.round(n);
+
+function verdictHtml(a) {
+  if (!a.found) return `<p class="err">❌ Token not found in CoinGecko's onchain index. It may be too new, have no pools yet, or the address may be wrong.</p>`;
+  const s = a.score;
+  const cls = s.verdict === "SAFE" ? "safe" : s.verdict === "CAUTION" ? "caution" : "avoid";
+  const emoji = s.verdict === "SAFE" ? "🟢" : s.verdict === "CAUTION" ? "🟡" : "🔴";
+  const rows = [
+    ["Price", a.priceUsd ? "$" + Number(a.priceUsd).toPrecision(4) : "n/a"],
+    ["FDV", usd(a.fdvUsd === null ? null : Number(a.fdvUsd))],
+    ["Liquidity", usd(a.liquidityUsd)],
+    ["24h volume", usd(a.volume24hUsd)],
+    ["Holders", a.holdersCount ? a.holdersCount.toLocaleString() : "n/a"],
+    ["Top 10", a.top10Pct === null ? "n/a" : a.top10Pct.toFixed(1) + "%"],
+    ["Mint authority", a.mintAuthorityLive === null ? "unknown" : a.mintAuthorityLive ? "LIVE ⚠️" : "revoked ✅"],
+    ["Freeze authority", a.freezeAuthorityLive === null ? "unknown" : a.freezeAuthorityLive ? "LIVE ⚠️" : "revoked ✅"],
+    ["GT Score", a.gtScore === null ? "n/a" : a.gtScore.toFixed(0) + "/100"],
+    ["Pool age", a.poolAgeDays === null ? "n/a" : a.poolAgeDays.toFixed(0) + " days"],
+    ["24h change", a.priceChange24hPct === null ? "n/a" : a.priceChange24hPct.toFixed(1) + "%"],
+    ["LP burned", a.lpBurnPct === null ? "n/a (no Raydium pool)" : a.lpBurnPct.toFixed(1) + "%"],
+  ].map(([k, v]) => `<div><b>${k}</b>${esc(v)}</div>`).join("");
+  const flags = s.flags.length ? `<ul class="flags">${s.flags.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : "";
+  const rpc = a.rpcVerified ? "⛓️ Authorities verified onchain via Solana RPC" : "⛓️ Onchain RPC check unavailable — using CoinGecko fields";
+  return `<p class="verdict ${cls}">${emoji} ${s.verdict} — ${s.score}/100</p>
+    <p><b>${esc(a.name || "Unknown token")}</b> (${esc(a.symbol || "?")})<br><span class="mono">${esc(a.mint)}</span></p>
+    <div class="rows">${rows}</div>${flags}<p class="muted">${rpc}</p>`;
+}
+
+async function callApi(path, out, render) {
+  out.innerHTML = "<p class='muted'>Working… (live CoinGecko + Solana RPC data, ~10–30s)</p>";
+  try {
+    const r = await fetch(path);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    out.innerHTML = render(j);
+  } catch (e) {
+    out.innerHTML = `<p class="err">Failed: ${esc(e.message)}. Try again in a minute.</p>`;
+  }
+}
+
+$("auditBtn").onclick = async () => {
+  const mint = $("mint").value.trim();
+  if (!mint) { $("auditOut").innerHTML = "<p class='err'>Paste a Solana mint address first.</p>"; return; }
+  $("auditBtn").disabled = true;
+  await callApi("/api/audit?mint=" + encodeURIComponent(mint), $("auditOut"), verdictHtml);
+  $("auditBtn").disabled = false;
+};
+document.querySelectorAll(".chip").forEach((c) => {
+  c.onclick = () => { $("mint").value = c.dataset.mint; $("auditBtn").click(); };
+});
+
+$("scanBtn").onclick = async () => {
+  const wallet = $("wallet").value.trim();
+  if (!wallet) { $("scanOut").innerHTML = "<p class='err'>Paste a Solana wallet address first.</p>"; return; }
+  $("scanBtn").disabled = true;
+  await callApi("/api/scan?wallet=" + encodeURIComponent(wallet), $("scanOut"), (s) => {
+    const rows = s.audited.map((h) => {
+      const e = h.verdict === "SAFE" ? "🟢" : h.verdict === "CAUTION" ? "🟡" : "🔴";
+      const flags = h.flags.map((f) => `<br><span class="muted">• ${esc(f)}</span>`).join("");
+      return `<div style="margin-bottom:10px">${e} <b>${esc(h.symbol)}</b> — ${h.score}/100 ${h.verdict} · ${usd(h.valueUsd)}${flags}</div>`;
+    }).join("");
+    const failed = s.failed.length ? `<p class="muted">⚠️ Could not audit: ${esc(s.failed.join(", "))}</p>` : "";
+    const unpriced = s.unpricedCount ? `<p class="muted">⚠️ ${s.unpricedCount} holding(s) have no price (unpriced / possible look-alike tokens).</p>` : "";
+    return `<p><b>Wallet scan</b> — <span class="mono">${esc(s.wallet.slice(0, 6))}…${esc(s.wallet.slice(-4))}</span><br>
+      Total value: ${usd(s.totalValueUsd)} across ${s.holdingCount} tokens · riskiest first</p>${rows}${failed}${unpriced}`;
+  });
+  $("scanBtn").disabled = false;
+};
+</script>
+</body>
+</html>

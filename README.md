@@ -6,8 +6,10 @@ Built for the **Long Tail Hackathon** (CoinGecko API × Superteam Earn), **AI Ag
 
 ## What it does
 
-- **`/audit <mint>`** (Telegram bot [@RugGuardssBot](https://t.me/RugGuardssBot), or paste a mint address directly): full safety audit — mint/freeze authority state, GT Score, holder concentration (top-10 share), holder count, liquidity depth, 24h volume, pool age, 24h price action, top-trader stance — plus **onchain RPC verification** of the authorities (CoinGecko says it, the chain confirms it).
-- **`/scan <wallet>`**: lists a wallet's holdings by value, flags unpriced / look-alike tokens.
+- **`/audit <mint>`** (Telegram bot [@RugGuardssBot](https://t.me/RugGuardssBot), or paste a mint address directly): full safety audit — mint/freeze authority state, GT Score, holder concentration (top-10 share), holder count, liquidity depth, 24h volume, pool age, 24h price action, top-trader stance, **LP burn %** — plus **onchain RPC verification** of the authorities (CoinGecko says it, the chain confirms it).
+- **`/scan <wallet>`**: audits the wallet's most valuable holdings and ranks them **riskiest first** (lowest score first), with the top red flags per token. Unpriced holdings are counted, not scored — there is no price or pool data to score them on.
+- **Web audit page**: same audit + wallet scan in the browser — see [Deploy the web page](#deploy-the-web-page) below.
+- **Watchdog**: hourly re-audit of `watchlist.json` (GitHub Actions) with Telegram alerts on authority flips, score drops ≥20, top-10 jumps ≥15pts, or liquidity drops ≥30%. First sight records a silent baseline; at most one alert per token per 6h.
 - Every number in a verdict is traced to the endpoint that produced it. Scores are RugGuard's own deterministic computation, **not** CoinGecko fields.
 
 No funds are ever moved. No trades. Read-only audits.
@@ -32,6 +34,7 @@ Known coverage gap (verified live): `top_traders` only covers tokens created aft
 
 - All audited assets are Solana SPL tokens, addressed by mint.
 - **Onchain verification:** the bot reads the mint account directly via Solana RPC (`getAccountInfo`) and parses the SPL Token mint layout to confirm mint/freeze authority live state, independent of any API.
+- **LP burn check (Raydium AMM v4 pools):** the pool account is parsed onchain (baseMint @400, quoteMint @432, lpMint @464 — verified live on WIF's top pool) and the incinerator's share of the LP supply is read via `getTokenAccountsByOwner` + `getTokenSupply`. Displayed only, never scored: a 0% burn is normal for established pools (LP may be locked in a locker instead). Pools that aren't Raydium AMM (Meteora DLMM, PumpSwap, Orca Whirlpool, Raydium CPMM) report LP burn as n/a. `getTokenLargestAccounts` is unusable on free RPCs (persistent 429), so top-LP-holder share is not reported.
 - Wallet scans read Solana holdings via CoinGecko's onchain wallet endpoints (`networks=solana`).
 
 ## Setup
@@ -49,6 +52,31 @@ Dev / test the audit without Telegram:
 
 ```bash
 npx tsx src/cli.ts audit DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263
+npx tsx src/cli.ts scan 9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM
+```
+
+## Deploy the web page
+
+`index.html` + `api/audit.ts` + `api/scan.ts` form the web app (same engine as the bot; the API key stays server-side in a serverless function). Deploy with the Vercel CLI from this directory:
+
+```bash
+vercel env add COINGECKO_API_KEY production   # paste the Analyst key when prompted
+vercel --prod
+```
+
+## Watchdog
+
+`.github/workflows/watchdog.yml` runs `src/watchdog.ts` hourly against `watchlist.json` and commits `watchdog-state.json` back. Required repo secrets: `COINGECKO_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALERT_CHAT_ID`. To find your Telegram chat id, message [@userinfobot](https://t.me/userinfobot) and copy the `Id`, then:
+
+```bash
+gh secret set TELEGRAM_ALERT_CHAT_ID --repo Dwifax/rugguard-agent
+```
+
+Run it locally first (records the baseline, sends no alerts on first sight):
+
+```bash
+npx tsx src/watchdog.ts            # baseline + checks
+npx tsx src/watchdog.ts --dry-run  # print alerts instead of sending
 ```
 
 ## Scoring (v1, deterministic)
@@ -72,7 +100,8 @@ Market data by [CoinGecko API](https://www.coingecko.com/en/api). Scores and ver
 
 ## Roadmap
 
-- [x] Core audit (`/audit`) + wallet scan (`/scan`)
-- [ ] Watchdog monitoring (watchlist + alerts on authority change / holder dump / liquidity drop)
-- [ ] Web audit page (Vercel)
+- [x] Core audit (`/audit`) + wallet scan (`/scan`, riskiest first)
+- [x] LP burn check (Raydium AMM) + onchain RPC authority verification
+- [x] Watchdog monitoring (watchlist + alerts on authority change / holder dump / liquidity drop)
+- [x] Web audit page (scaffolded: `index.html` + `api/` — deploy with `vercel --prod`, see above)
 - [ ] "Why did it move?" forensic briefs

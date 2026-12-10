@@ -5,8 +5,7 @@
  */
 
 import { Bot, Context } from "grammy";
-import { runAudit, formatAudit, isValidMint } from "./audit.js";
-import { getWalletBalances } from "./coingecko.js";
+import { runAudit, formatAudit, scanWallet, formatWalletScan, isValidMint } from "./audit.js";
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 if (!token) {
@@ -46,6 +45,14 @@ const START_TEXT = [
   "<i>Not financial advice — DYOR.</i>",
 ].join("\n");
 
+// Log incoming chats (id + username) so the watchdog alert chat id can be
+// captured from bot.log without calling getUpdates (which would 409 the poller).
+bot.use(async (ctx, next) => {
+  const c = ctx.chat;
+  if (c) console.log(`[chat] id=${c.id} type=${c.type} username=${"username" in c ? c.username ?? "?" : "?"}`);
+  await next();
+});
+
 bot.command("start", (ctx) => ctx.reply(START_TEXT, { parse_mode: "HTML" }));
 bot.command("help", (ctx) => ctx.reply(START_TEXT, { parse_mode: "HTML" }));
 
@@ -79,29 +86,14 @@ bot.command("scan", async (ctx) => {
     await ctx.reply("That doesn't look like a Solana wallet address (base58, 32–44 chars).");
     return;
   }
-  await ctx.reply("🔍 Scanning wallet holdings…");
+  await ctx.reply("🔍 Scanning wallet holdings… auditing the top holdings riskiest-first (takes ~1 min).");
   try {
-    const w = await getWalletBalances(wallet);
-    if (!w) {
+    const s = await scanWallet(wallet);
+    if (!s) {
       await ctx.reply("Wallet not found or no Solana holdings indexed.");
       return;
     }
-    const rows = w.holdings
-      .filter((h) => h.value_usd !== null)
-      .sort((a, b) => Number(b.value_usd) - Number(a.value_usd))
-      .slice(0, 10);
-    const unpriced = w.holdings.filter((h) => h.value_usd === null).length;
-    const lines: string[] = [];
-    lines.push(`👛 <b>Wallet scan</b> — <code>${wallet.slice(0, 6)}…${wallet.slice(-4)}</code>`);
-    lines.push(`Total value: $${Number(w.totalValueUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} across ${w.holdings.length} tokens`);
-    lines.push("");
-    for (const h of rows) {
-      const chg = h.h24_price_change_percentage !== null ? ` (${Number(h.h24_price_change_percentage).toFixed(1)}% 24h)` : "";
-      lines.push(`• <b>${h.symbol}</b> — $${Number(h.value_usd).toLocaleString(undefined, { maximumFractionDigits: 0 })}${chg}`);
-    }
-    if (unpriced > 0) lines.push(`\n⚠️ ${unpriced} holding(s) have no price (unpriced / possible look-alike tokens). Run /audit on their mint to check.`);
-    lines.push(`\n<i>Data: CoinGecko API. Run /audit &lt;mint&gt; for a full safety verdict on any holding.</i>`);
-    await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
+    await ctx.reply(formatWalletScan(s), { parse_mode: "HTML" });
   } catch (e) {
     console.error("scan failed:", e);
     await ctx.reply("Wallet scan failed — CoinGecko didn't respond. Try again in a minute.");

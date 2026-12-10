@@ -11,10 +11,11 @@ import {
   getTopHolders,
   getTopTraders,
   getPoolOhlcvDay,
+  getWalletBalances,
   type PoolAttr,
   type TopTrader,
 } from "./coingecko.js";
-import { getMintOnchain, BURN_ADDRESSES } from "./solana.js";
+import { getMintOnchain, getLpBurnInfo, BURN_ADDRESSES } from "./solana.js";
 import { scoreToken, type ScoreBreakdown, type Verdict } from "./scoring.js";
 
 export interface AuditResult {
@@ -35,6 +36,8 @@ export interface AuditResult {
   freezeAuthorityLive: boolean | null;
   rpcVerified: boolean;
   burnHeldPct: number | null;
+  lpBurnPct: number | null; // % of LP supply burned (Raydium AMM pools only)
+  lpMint: string | null;
   topTraderStance: string | null; // accumulating | holding | selling | unknown
   score: ScoreBreakdown | null;
   sources: string[];
@@ -93,6 +96,8 @@ export async function runAudit(mint: string): Promise<AuditResult> {
     freezeAuthorityLive: null,
     rpcVerified: false,
     burnHeldPct: null,
+    lpBurnPct: null,
+    lpMint: null,
     topTraderStance: null,
     score: null,
     sources,
@@ -192,6 +197,20 @@ export async function runAudit(mint: string): Promise<AuditResult> {
     result.freezeAuthorityLive = info.freeze_authority === "yes" ? true : info.freeze_authority === "no" ? false : null;
   }
 
+  // LP burn check (best-effort, Raydium AMM v4 pools only): try the top
+  // pools in order until one yields LP data. Never blocks the audit.
+  if (topPool) {
+    for (const p of pools.slice(0, 3)) {
+      const lp = await getLpBurnInfo(p.address, mint).catch(() => null);
+      if (lp) {
+        result.lpBurnPct = lp.burnPct;
+        result.lpMint = lp.lpMint;
+        sources.push("Solana RPC getAccountInfo (Raydium AMM pool) + getTokenAccountsByOwner (LP burn)");
+        break;
+      }
+    }
+  }
+
   result.score = scoreToken({
     mintAuthorityLive: result.mintAuthorityLive,
     freezeAuthorityLive: result.freezeAuthorityLive,
@@ -209,6 +228,105 @@ export async function runAudit(mint: string): Promise<AuditResult> {
 
 const fmtUsd = (n: number | null): string =>
   n === null ? "n/a" : n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2)}M` : n >= 1_000 ? `$${(n / 1_000).toFixed(1)}k` : `$${n.toFixed(0)}`;
+
+export interface ScannedHolding {
+  mint: string;
+  symbol: string;
+  valueUsd: number | null;
+  verdict: Verdict | null; // null = audit failed / not indexed
+  score: number | null;
+  flags: string[];
+}
+
+export interface WalletScanResult {
+  wallet: string;
+  totalValueUsd: number | null;
+  holdingCount: number;
+  unpricedCount: number;
+  audited: ScannedHolding[]; // riskiest first (lowest score first)
+  failed: string[]; // symbols whose audit failed
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Scan a wallet: audit its most valuable holdings and rank them riskiest
+ * first. Sequential by default (free RPC 429s on bursts); pass a
+ * concurrency > 1 for server-side use where latency matters. Unpriced
+ * holdings are counted, not audited — there is no price or pool data to
+ * score them on. One holding failing never kills the scan.
+ */
+export async function scanWallet(
+  wallet: string,
+  maxAudits = 6,
+  concurrency = 1,
+): Promise<WalletScanResult | null> {
+  const w = await getWalletBalances(wallet);
+  if (!w) return null;
+  const priced = w.holdings
+    .filter((h) => h.value_usd !== null)
+    .sort((a, b) => Number(b.value_usd) - Number(a.value_usd));
+  const unpricedCount = w.holdings.length - priced.length;
+  const result: WalletScanResult = {
+    wallet,
+    totalValueUsd: w.totalValueUsd === null ? null : Number(w.totalValueUsd),
+    holdingCount: w.holdings.length,
+    unpricedCount,
+    audited: [],
+    failed: [],
+  };
+  const targets = priced.slice(0, maxAudits);
+  const auditOne = async (h: (typeof priced)[number]) => {
+    try {
+      const a = await runAudit(h.address);
+      if (!a.found || !a.score) {
+        result.failed.push(h.symbol);
+      } else {
+        result.audited.push({
+          mint: h.address,
+          symbol: h.symbol,
+          valueUsd: Number(h.value_usd),
+          verdict: a.score.verdict,
+          score: a.score.score,
+          flags: a.score.flags.slice(0, 2),
+        });
+      }
+    } catch {
+      result.failed.push(h.symbol);
+    }
+  };
+  if (concurrency <= 1) {
+    for (const h of targets) {
+      await auditOne(h);
+      await sleep(400);
+    }
+  } else {
+    for (let i = 0; i < targets.length; i += concurrency) {
+      await Promise.all(targets.slice(i, i + concurrency).map(auditOne));
+      await sleep(400);
+    }
+  }
+  result.audited.sort((x, y) => (x.score ?? 100) - (y.score ?? 100));
+  return result;
+}
+
+/** Render a wallet scan as a Telegram HTML message. */
+export function formatWalletScan(s: WalletScanResult): string {
+  const lines: string[] = [];
+  lines.push(`👛 <b>Wallet scan</b> — <code>${s.wallet.slice(0, 6)}…${s.wallet.slice(-4)}</code>`);
+  lines.push(`Total value: ${fmtUsd(s.totalValueUsd)} across ${s.holdingCount} tokens`);
+  lines.push(`<i>Riskiest holdings first. Full audit per token via /audit &lt;mint&gt;.</i>`);
+  lines.push("");
+  for (const h of s.audited) {
+    const e = h.verdict === "SAFE" ? "🟢" : h.verdict === "CAUTION" ? "🟡" : "🔴";
+    lines.push(`${e} <b>${h.symbol}</b> — ${h.score}/100 ${h.verdict} · ${fmtUsd(h.valueUsd)}`);
+    for (const f of h.flags) lines.push(`   • ${f}`);
+  }
+  if (s.failed.length) lines.push(`\n⚠️ Could not audit: ${s.failed.join(", ")} (not indexed / data gap).`);
+  if (s.unpricedCount > 0) lines.push(`\n⚠️ ${s.unpricedCount} holding(s) have no price (unpriced / possible look-alike tokens). Run /audit on their mint to check.`);
+  lines.push(`\n<i>Data: CoinGecko API. Scores are RugGuard's own, not CoinGecko's.</i>`);
+  return lines.join("\n");
+}
 
 const verdictEmoji = (v: Verdict): string => (v === "SAFE" ? "🟢" : v === "CAUTION" ? "🟡" : "🔴");
 
@@ -239,6 +357,9 @@ export function formatAudit(a: AuditResult): string {
   if (a.priceChange24hPct !== null) lines.push(`📈 24h change: ${a.priceChange24hPct.toFixed(1)}%`);
   if (a.topTraderStance) lines.push(`🐋 Top traders: ${a.topTraderStance}`);
   if (a.burnHeldPct !== null) lines.push(`🔥 Burn address holds ${a.burnHeldPct.toFixed(1)}%`);
+  if (a.lpBurnPct !== null) {
+    lines.push(`🔒 LP burned: ${a.lpBurnPct.toFixed(1)}%${a.lpBurnPct === 0 ? " — LP not burned (may be locked in a locker instead)" : ""}`);
+  }
   lines.push(a.rpcVerified ? `⛓️ Authorities verified onchain via Solana RPC` : `⛓️ Onchain RPC check unavailable — using CoinGecko fields`);
   if (s.flags.length) {
     lines.push("");
