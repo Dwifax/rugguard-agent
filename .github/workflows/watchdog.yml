@@ -1,0 +1,33 @@
+# RugGuard watchdog — hourly re-audit of the watchlist, Telegram alerts on change.
+name: rugguard-watchdog
+
+on:
+  schedule:
+    - cron: "17 * * * *" # hourly, at :17 past the hour
+  workflow_dispatch: # manual run from the Actions tab
+
+permissions:
+  contents: write # to commit watchdog-state.json back
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run watchdog
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+        run: npx tsx src/watchdog.ts
+      - name: Commit updated state
+        run: |
+          git config user.name "rugguard-watchdog"
+          git config user.email "watchdog@rugguard.local"
+          git add watchdog-state.json
+          git diff --cached --quiet || git commit -m "watchdog: update state [skip ci]"
+          git push
