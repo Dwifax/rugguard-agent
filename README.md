@@ -8,11 +8,21 @@ Built for the **Long Tail Hackathon** (CoinGecko API × Superteam Earn), **AI Ag
 
 - **`/audit <mint>`** (Telegram bot [@RugGuardssBot](https://t.me/RugGuardssBot), or paste a mint address directly): full safety audit — mint/freeze authority state, GT Score, holder concentration (top-10 share), holder count, liquidity depth, 24h volume, pool age, 24h price action, top-trader stance, **LP burn %** — plus **onchain RPC verification** of the authorities (CoinGecko says it, the chain confirms it).
 - **`/scan <wallet>`**: audits the wallet's most valuable holdings and ranks them **riskiest first** (lowest score first), with the top red flags per token. Unpriced holdings are counted, not scored — there is no price or pool data to score them on.
-- **Web audit page**: same audit + wallet scan in the browser — see [Deploy the web page](#deploy-the-web-page) below.
+- **Web audit page**: same audit + wallet scan in the browser — live at [rugguard-agent-six.vercel.app](https://rugguard-agent-six.vercel.app/) (deploy notes below).
 - **Watchdog**: hourly re-audit of `watchlist.json` (GitHub Actions) with Telegram alerts on authority flips, score drops ≥20, top-10 jumps ≥15pts, or liquidity drops ≥30%. First sight records a silent baseline; at most one alert per token per 6h.
 - Every number in a verdict is traced to the endpoint that produced it. Scores are RugGuard's own deterministic computation, **not** CoinGecko fields.
 
 No funds are ever moved. No trades. Read-only audits.
+
+## Screenshots (live data, 14 Dec 2026)
+
+| Web audit — BONK, SAFE 75/100 | Web audit — USDC, CAUTION 56/100 (live authorities) |
+|---|---|
+| ![Web audit BONK](docs/screenshots/web-audit-bonk.png) | ![Web audit USDC](docs/screenshots/web-audit-usdc-caution.png) |
+
+| Wallet scan — riskiest first | Bot verdict format (@RugGuardssBot) |
+|---|---|
+| ![Wallet scan](docs/screenshots/web-scan-wallet.png) | ![Bot audit BONK](docs/screenshots/bot-audit-bonk.png) |
 
 ## How CoinGecko API is used
 
@@ -103,5 +113,5 @@ Market data by [CoinGecko API](https://www.coingecko.com/en/api). Scores and ver
 - [x] Core audit (`/audit`) + wallet scan (`/scan`, riskiest first)
 - [x] LP burn check (Raydium AMM) + onchain RPC authority verification
 - [x] Watchdog monitoring (watchlist + alerts on authority change / holder dump / liquidity drop)
-- [x] Web audit page (scaffolded: `index.html` + `api/` — deploy with `vercel --prod`, see above)
+- [x] Web audit page (live: https://rugguard-agent-six.vercel.app/)
 - [ ] "Why did it move?" forensic briefs
