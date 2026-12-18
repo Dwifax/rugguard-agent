@@ -2,31 +2,31 @@
   "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": {
     "score": 80,
     "verdict": "SAFE",
-    "top10Pct": 40.6046,
-    "liquidityUsd": 199607.3086,
+    "top10Pct": 40.6006,
+    "liquidityUsd": 199612.2191,
     "mintAuthorityLive": false,
     "freezeAuthorityLive": false,
     "lastAlertTs": null,
-    "lastCheckTs": 1797550845010
+    "lastCheckTs": 1797572106197
   },
   "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm": {
     "score": 86,
     "verdict": "SAFE",
-    "top10Pct": 45.6438,
-    "liquidityUsd": 3188439.5299,
+    "top10Pct": 45.6941,
+    "liquidityUsd": 3170960.9332,
     "mintAuthorityLive": false,
     "freezeAuthorityLive": false,
     "lastAlertTs": null,
-    "lastCheckTs": 1797550845010
+    "lastCheckTs": 1797572106197
   },
   "A5uLjxNRJEJeR7gUGYGJJePXkFC6Wijq7neJnh3s5AaL": {
-    "score": 48,
+    "score": 53,
     "verdict": "CAUTION",
-    "top10Pct": 55.3105,
-    "liquidityUsd": 14994.6695,
+    "top10Pct": 55.2163,
+    "liquidityUsd": 15943.9178,
     "mintAuthorityLive": false,
     "freezeAuthorityLive": false,
     "lastAlertTs": 1797206059135,
-    "lastCheckTs": 1797550845010
+    "lastCheckTs": 1797572106197
   }
 }
