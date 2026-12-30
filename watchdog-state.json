@@ -3,30 +3,30 @@
     "score": 81,
     "verdict": "SAFE",
     "top10Pct": 40.4888,
-    "liquidityUsd": 217885.3302,
+    "liquidityUsd": 214287.4241,
     "mintAuthorityLive": false,
     "freezeAuthorityLive": false,
     "lastAlertTs": null,
-    "lastCheckTs": 1798622994208
+    "lastCheckTs": 1798652709833
   },
   "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm": {
-    "score": 86,
+    "score": 87,
     "verdict": "SAFE",
     "top10Pct": 45.7966,
-    "liquidityUsd": 3463030.2826,
+    "liquidityUsd": 3338965.491,
     "mintAuthorityLive": false,
     "freezeAuthorityLive": false,
     "lastAlertTs": null,
-    "lastCheckTs": 1798622994208
+    "lastCheckTs": 1798652709833
   },
   "A5uLjxNRJEJeR7gUGYGJJePXkFC6Wijq7neJnh3s5AaL": {
     "score": 50,
     "verdict": "CAUTION",
     "top10Pct": 66.6823,
-    "liquidityUsd": 14309.1882,
+    "liquidityUsd": 14255.0161,
     "mintAuthorityLive": false,
     "freezeAuthorityLive": false,
     "lastAlertTs": 1797206059135,
-    "lastCheckTs": 1798622994208
+    "lastCheckTs": 1798652709833
   }
 }
